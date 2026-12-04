@@ -11,11 +11,14 @@ import Foundation
 // MARK: - RunningGuestCommands
 
 /// 一台 guest 上進行中的命令登記：啟動時登記、結束時自行移除。
-internal final class RunningGuestCommands: @unchecked Sendable {
+public final class RunningGuestCommands: @unchecked Sendable {
+
+	/// 建一份空的登記。
+	public init() {}
 
 	/// 登記一條命令；它結束時自動移除。
 	/// - Parameter execution: 剛啟動的命令。
-	internal func track(_ execution: any GuestExecution) {
+	public func track(_ execution: any GuestExecution) {
 		let key: UUID = .init()
 		lock.withLock { entries[key] = execution }
 		Task { [weak self] in
@@ -26,7 +29,7 @@ internal final class RunningGuestCommands: @unchecked Sendable {
 
 	/// 目前登記中的命令。
 	/// - Returns: 進行中的命令（快照）。
-	internal func current() -> [any GuestExecution] {
+	public func current() -> [any GuestExecution] {
 		lock.withLock { Array(entries.values) }
 	}
 

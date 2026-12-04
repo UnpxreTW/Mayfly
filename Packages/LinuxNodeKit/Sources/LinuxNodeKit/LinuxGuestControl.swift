@@ -21,7 +21,9 @@ import NymphKit
 /// ``GuestControl`` 的 Linux 實作：把 store 的抽象動作轉成 ``LinuxContainer`` 呼叫。容器
 /// 主行程恆跑 keep-alive 指令（``keepAliveArguments``）撐住 VM 生命週期，真正的工作命令
 /// 走 `exec(_:timeout:standardInput:workingDirectory:environment:)` 的 `container.exec`
-/// （vminitd GRPC over vsock）。
+/// （vminitd GRPC over vsock）；背景命令走
+/// ``startExec(_:standardInput:workingDirectory:environment:standardOutput:standardError:)``、登記在
+/// ``running``，destroy／drain 才收得到進行中的命令。
 ///
 /// 用鎖護 class（非 actor）：``GuestControl/destroyClone()`` 是同步協定要求，actor
 /// isolated 方法無法滿足同步 protocol requirement；`ContainerManager` 又是
@@ -206,7 +208,7 @@ final class LinuxGuestControl: GuestControl, @unchecked Sendable {
 	// MARK: Private
 
 	/// 一次 exec 的命令與執行條件。
-	private struct Invocation: Sendable {
+	internal struct Invocation: Sendable {
 
 		/// argv。
 		internal let command: [String]
@@ -238,7 +240,7 @@ final class LinuxGuestControl: GuestControl, @unchecked Sendable {
 
 	private var manager: ContainerManager
 
-	private var lifecycleState: SessionState = .idle
+	internal var lifecycleState: SessionState = .idle
 
 	/// 容器物件本身是 Containerization 內部以 `AsyncMutex` 自行序列化的 `Sendable`
 	/// class，呼叫端不需額外鎖。
@@ -250,7 +252,10 @@ final class LinuxGuestControl: GuestControl, @unchecked Sendable {
 
 	private let network: LinuxContainerNetwork?
 
-	private func withLock<Result>(_ body: () throws -> Result) rethrows -> Result {
+	/// 進行中的背景命令。
+	internal let running: RunningGuestCommands = .init()
+
+	internal func withLock<Result>(_ body: () throws -> Result) rethrows -> Result {
 		lock.lock()
 		defer { lock.unlock() }
 		return try body()
@@ -262,7 +267,7 @@ final class LinuxGuestControl: GuestControl, @unchecked Sendable {
 	/// 狀態會永停 `.booting`，使 ``exec(_:timeout:standardInput:workingDirectory:environment:)``
 	/// 的 readiness guard 恆假、該 session 只能 destroy。故 status／exec 兩個入口遇 `.booting`
 	/// 時各自補探一次，讓收斂不依賴呼叫端有沒有等。
-	private func promoteIfReady() async {
+	internal func promoteIfReady() async {
 		guard await probeReady() else { return }
 		withLock {
 			if lifecycleState == .booting {
@@ -321,8 +326,30 @@ final class LinuxGuestControl: GuestControl, @unchecked Sendable {
 		standardOutput: any Writer,
 		standardError: any Writer
 	) async throws -> Int32 {
+		let process: LinuxProcess = try await makeProcess(
+			invocation,
+			standardOutput: standardOutput,
+			standardError: standardError
+		)
+		try await process.start()
+		let status: ExitStatus = try await process.wait(timeoutInSeconds: invocation.timeoutSeconds)
+		return status.exitCode
+	}
+
+	/// 在容器內建一個 exec 行程（尚未啟動）；輸出寫進呼叫端給的 ``Writer``。
+	/// - Parameters:
+	///   - invocation: 命令與執行條件。
+	///   - standardOutput: stdout 的去處。
+	///   - standardError: stderr 的去處。
+	/// - Returns: 未啟動的行程。
+	/// - Throws: 建立行程時的 Containerization 錯誤。
+	internal func makeProcess(
+		_ invocation: Invocation,
+		standardOutput: any Writer,
+		standardError: any Writer
+	) async throws -> LinuxProcess {
 		let processID: String = "exec-\(UUID().uuidString)"
-		let process: LinuxProcess = try await container.exec(processID) { configuration in
+		return try await container.exec(processID) { configuration in
 			configuration.arguments = invocation.command
 			configuration.workingDirectory = invocation.workingDirectory ?? "/"
 			// 附加、不取代預設 environmentVariables——保留內建 PATH，呼叫端額外變數
@@ -336,9 +363,6 @@ final class LinuxGuestControl: GuestControl, @unchecked Sendable {
 				configuration.stdin = StaticInputStream(data: standardInput)
 			}
 		}
-		try await process.start()
-		let status: ExitStatus = try await process.wait(timeoutInSeconds: invocation.timeoutSeconds)
-		return status.exitCode
 	}
 }
 
