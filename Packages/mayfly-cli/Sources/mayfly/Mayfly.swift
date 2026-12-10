@@ -24,6 +24,8 @@ import ArgumentParser
 /// - **起 daemon**：`nymph`（常駐、開 socket）。
 /// - **MCP shim**：`mcp`（短命 stdio 轉接殼、橋接同一顆 socket；契約 #31 步③，見
 ///   ``MCPCommand``）。
+/// - **macOS golden（無 daemon）**：`golden seal`——把 `clone` / `run` / ssh 烤好的可拋複本封存成
+///   golden（見 ``GoldenCommand``）。
 /// - **Linux 映像（無 daemon）**：`linux bake`——從 base 映像跑設定腳本、固化成新映像並登記別名
 ///   （見 ``LinuxCommand``）。
 /// - **密碼保管（無 daemon）**：`secret set` / `rm` / `feed`——guest 管理者密碼存在 keychain、
@@ -53,6 +55,7 @@ struct Mayfly: AsyncParsableCommand {
 			ListCommand.self,
 			StatusCommand.self,
 			MCPCommand.self,
+			GoldenCommand.self,
 			LinuxCommand.self,
 			SecretCommand.self
 		]

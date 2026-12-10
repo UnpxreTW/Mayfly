@@ -23,6 +23,24 @@ mayfly secret rm <別名>
 - 存放處是 generic password 項目（service 為 `Mayfly guest admin password`、account 為別名），一律經 `/usr/bin/security` 讀寫，`mayfly` 重建、重簽後照樣讀得到。`--keychain <絕對路徑>` 可改用另一個已存在的 keychain 檔。
 - keychain 的解鎖狀態綁在登入工作階段上：經 ssh 登入的每一條連線都是新的工作階段。keychain 鎖著時 `mayfly secret` 回報錯誤（等授權最多 30 秒、不會一直卡住），請在**同一個 shell** 裡先 `security unlock-keychain`、再接著跑 `mayfly secret`。
 
+## 烤製 macOS golden
+
+新的 golden 從既有的 golden 分階段烤出來，每一步都能停下來看結果、失敗就地修了再接著做：
+
+```shell
+mayfly clone <base golden> <工作複本>      # 準備：CoW 複本
+mayfly run <工作複本>                       # 開機：印 READY ip=…，前景駐留到 guest 停止（可重複開關機）
+ssh admin@<guest IP> …                      # 執行：自己 ssh／scp；要 sudo 時用 mayfly secret feed，最後在 guest 內關機
+mayfly golden seal <工作複本> <別名> [--recipe <步驟檔>]… [--replace]
+mayfly destroy <工作複本>                   # 放棄：不封存就刪掉（daemon 沒在跑時，引數當路徑）
+```
+
+- `seal` 把工作複本改名進 golden root（`MAYFLY_GOLDEN_ROOT`，未設時為狀態目錄下的 `golden`）成為 `<別名>.bundle`（取代既有別名時沿用原位置），清掉可拋標記，並在 bundle 內寫 `provenance.json`：base 的路徑、封存時間、執行封存的 `mayfly` 與各 `--recipe` 檔的 SHA256。成功時 stdout 印新 golden 的路徑。
+- 工作複本必須和 golden root 在同一卷。別名已存在時要帶 `--replace`，舊的 bundle 會被刪掉。任一步失敗時工作複本留在原位、仍可 `destroy`。
+- guest 有沒有乾淨關機 `seal` 判斷不了，關機由呼叫端負責；`mayfly run` 或 daemon 還開著這份複本時 `seal` 會拒絕。
+- daemon 每次 spawn 都重新解析別名，新別名不必重啟 daemon 就能用；`--replace` 進行中，正要從同一別名 spawn 的請求可能失敗。
+- 撤回沒做完時（例如原位被別的東西佔了）`seal` 回報留在原地的位置：在 golden root 內、仍標可拋的那份是工作複本，搬回或 `destroy`；`.<別名>.replaced-…` 是被取代的舊 golden，改回原名；在原位的工作複本表示只有 `provenance.json` 沒還原成原本的內容（原本沒有這個檔時刪掉即可）。
+
 ## 開發
 
 引擎、CLI 與畫面層都在 SwiftPM package 裡，各自建置與測試：
