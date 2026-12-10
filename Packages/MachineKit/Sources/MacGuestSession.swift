@@ -50,9 +50,14 @@ public actor MacGuestSession {
 
 	/// 建 guest、開機，並啟動 readiness 與停機兩路觀察。一次性：重呼（含首次失敗
 	/// 後）擲 ``MacGuestSessionError/alreadyStarted``。
+	///
+	/// 開機前先取 bundle 的使用中鎖（``MacGuestBundleLock``）、guest 停止時放掉：同一份複本
+	/// 不會被兩台 VM 同時開，開著時也不會被封存成 golden。已被持有＝擲
+	/// ``MacGuestBundleLockError/inUse(_:)``、不碰 VZ。
 	public func start() async throws {
 		guard !started else { throw MacGuestSessionError.alreadyStarted }
 		started = true
+		let bundleLock: MacGuestBundleLock = try .init(bundle: bundle.bundle)
 		let spec: MacGuestSpec = MacGuestBundleLayout.spec(
 			for: bundle.bundle,
 			metadata: metadata,
@@ -73,6 +78,7 @@ public actor MacGuestSession {
 		self.consoleInput = consoleInput
 		self.consoleOutput = consoleOutput
 		self.guest = guest
+		self.bundleLock = bundleLock
 		do {
 			try await guest.start()
 		} catch {
@@ -81,6 +87,8 @@ public actor MacGuestSession {
 			self.guest = nil
 			self.consoleInput = nil
 			self.consoleOutput = nil
+			self.bundleLock = nil
+			bundleLock.release()
 			throw error
 		}
 		state = .booting
@@ -219,6 +227,9 @@ public actor MacGuestSession {
 	/// readiness 觀察：gate 收斂後更新狀態、值＝解出的 IP。
 	private var readinessTask: Task<String?, Never>?
 
+	/// bundle 的使用中鎖：start 取得、guest 停止（或 start 失敗）時放掉。
+	private var bundleLock: MacGuestBundleLock?
+
 	/// 停機觀察：guest 停止後更新狀態、收掉 console / readiness 兩個 task。
 	private var stopTask: Task<Void, Never>?
 
@@ -283,6 +294,8 @@ public actor MacGuestSession {
 		try? consoleInput?.fileHandleForReading.close()
 		consoleInput = nil
 		consoleOutput = nil
+		bundleLock?.release()
+		bundleLock = nil
 	}
 }
 
