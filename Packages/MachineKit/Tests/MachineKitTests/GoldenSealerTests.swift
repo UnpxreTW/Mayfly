@@ -58,7 +58,8 @@ private final class GoldenSealerTests {
 		let provenance: GoldenProvenance = try GoldenProvenance.makeDecoder().decode(GoldenProvenance.self, from: data)
 		#expect(provenance.base == fixture.base.path)
 		#expect(provenance.sealedAt == SealFixture.sealTime)
-		#expect(String(decoding: data, as: UTF8.self).contains("\"2027-01-15T08:00:00Z\""))
+		let json: String = try #require(String(bytes: data, encoding: .utf8))
+		#expect(json.contains("\"2027-01-15T08:00:00Z\""))
 		#expect(provenance.toolSHA256 == "03ebe1da0849c3d6298aec01995cf1486376af6fb09f8ff9498b7d7f73bc861d")
 		#expect(provenance.recipes == [
 			.init(name: "install.sh", contentSHA256: "573864a228b8248ec9c722f5048dd77e2d0b0d1cd56165dfad0c9fda42b642e0"),
