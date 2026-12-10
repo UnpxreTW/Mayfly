@@ -12,8 +12,9 @@ import Foundation
 /// ——run 路徑可在編譯期要求一份「保證 provisioning 跑過」的 image，延續 create-vs-load
 /// 的型別紀律（再加一層 provisioned-vs-unprovisioned）。
 ///
-/// `init` 不公開：同模組只有 ``MacGuestProvisioner``（provision 完成時）與 ``load(from:)``
-/// （跨行程重開檢查點）兩條鑄造途徑，下游模組（CLI / app / MCP）只能消費。
+/// `init` 不公開：同模組只有 ``MacGuestProvisioner``（provision 完成時）、``load(from:)``
+/// （跨行程重開檢查點）與 ``GoldenSealer``（烤製專用：把烤好的可拋複本封存成 golden，
+/// ``load(from:)`` 的拒收邏輯不因此放寬）三條鑄造途徑，下游模組（CLI / app / MCP）只能消費。
 public struct GoldenBundle: Sendable {
 
 	/// 跨行程重開：驗過佈局（五件套齊 + metadata 可解）且**未標 ephemeral** 才鑄造
