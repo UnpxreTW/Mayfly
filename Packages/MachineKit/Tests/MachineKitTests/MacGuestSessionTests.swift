@@ -33,6 +33,20 @@ private final class MacGuestSessionTests {
 		}
 	}
 
+	/// bundle 已被別人持有（開著或正被封存）→ start 擲 inUse、不碰 VZ；鎖放掉後狀態仍為 idle。
+	@Test
+	private func `start refuses bundle held by another lock`() async throws {
+		let fixture: (clone: EphemeralBundle, root: URL) = try makeEphemeralFixture()
+		defer { try? FileManager.default.removeItem(at: fixture.root) }
+		let lock: MacGuestBundleLock = try .init(bundle: fixture.clone.bundle)
+		defer { lock.release() }
+		let session: MacGuestSession = try .init(bundle: fixture.clone)
+		await #expect(throws: MacGuestBundleLockError.inUse(fixture.clone.bundle)) {
+			try await session.start()
+		}
+		#expect(await session.state == .idle)
+	}
+
 	/// 未 start 就等 readiness → notStarted。
 	@Test
 	private func `wait until ready before start throws not started`() async throws {

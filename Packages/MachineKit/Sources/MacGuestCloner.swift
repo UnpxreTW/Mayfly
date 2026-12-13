@@ -52,7 +52,7 @@ public struct MacGuestCloner: Sendable {
 			)
 		}
 		do {
-			try rewriteIdentity(in: destination)
+			try rewriteIdentity(in: destination, clonedFrom: golden.bundle)
 		} catch {
 			try? FileManager.default.removeItem(at: destination)
 			throw error
@@ -83,13 +83,14 @@ public struct MacGuestCloner: Sendable {
 	private let makeMACAddress: @Sendable () -> String
 
 	/// 重寫 clone 內 `metadata.json`：換新 MAC、標 `ephemeral=true`（跨行程重開時
-	/// ``EphemeralBundle/load(from:)`` 的識別依據）、其餘欄位原樣帶過。
-	private func rewriteIdentity(in bundle: URL) throws {
+	/// ``EphemeralBundle/load(from:)`` 的識別依據）、記下來源 golden 的路徑，其餘欄位原樣帶過。
+	private func rewriteIdentity(in bundle: URL, clonedFrom golden: URL) throws {
 		// propertyTypes 誤判防護：回傳型別是 URL、非 MacGuestBundleLayout
 		let metadataURL: URL = MacGuestBundleLayout.metadata(in: bundle)
 		var metadata = try JSONDecoder().decode(BundleMetadata.self, from: Data(contentsOf: metadataURL))
 		metadata.macAddress = makeMACAddress()
 		metadata.ephemeral = true
+		metadata.clonedFrom = golden.path
 		try JSONEncoder().encode(metadata).write(to: metadataURL)
 	}
 }

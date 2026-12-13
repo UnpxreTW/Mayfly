@@ -38,17 +38,23 @@ public struct BundleMetadata: Codable, Sendable {
 	/// 依演進規則：舊 bundle 無此欄、decode 得 `nil`（＝非複本）。
 	public var ephemeral: Bool?
 
+	/// 可拋複本是從哪個 golden clone 出來的（clone 當下 golden bundle 的路徑）。``GoldenSealer``
+	/// 封存時抄進來源紀錄的 base、並在升格後的 golden 上清掉。Optional 依演進規則：舊複本無此欄。
+	public var clonedFrom: String?
+
 	public init(
 		macAddress: String,
 		osBuildVersion: String,
 		osVersion: String,
 		restoreImageSHA256: String,
-		ephemeral: Bool? = nil
+		ephemeral: Bool? = nil,
+		clonedFrom: String? = nil
 	) {
 		self.macAddress = macAddress
 		self.osBuildVersion = osBuildVersion
 		self.osVersion = osVersion
 		self.restoreImageSHA256 = restoreImageSHA256
 		self.ephemeral = ephemeral
+		self.clonedFrom = clonedFrom
 	}
 }

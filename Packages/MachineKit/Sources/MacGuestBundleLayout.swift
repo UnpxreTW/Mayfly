@@ -18,6 +18,8 @@ import Foundation
 /// 取得可直接餵的 spec，寫端與讀端不會漂移。
 public enum MacGuestBundleLayout {
 
+	// MARK: Public
+
 	/// 主磁碟（RAW sparse）。
 	public static let diskImageName = "disk.img"
 
@@ -32,6 +34,10 @@ public enum MacGuestBundleLayout {
 
 	/// 建立資訊（固定 MAC、OS build / version、ipsw sha256）。
 	public static let metadataName = "metadata.json"
+
+	/// 封存成 golden 時寫下的來源紀錄（``GoldenProvenance``）。選配、不在五件套內：
+	/// 封存前的 golden 沒有它，佈局檢查不看它。
+	public static let provenanceName: String = "provenance.json"
 
 	/// bundle 內主磁碟的位置。
 	public static func diskImage(in bundle: URL) -> URL {
@@ -58,6 +64,11 @@ public enum MacGuestBundleLayout {
 		bundle.appending(component: metadataName)
 	}
 
+	/// bundle 內來源紀錄檔的位置。
+	public static func provenance(in bundle: URL) -> URL {
+		bundle.appending(component: provenanceName)
+	}
+
 	/// 從 bundle 內檔位置與已讀的 `metadata` 組一份可直接餵 builder LOAD 路徑的
 	/// spec：四個 URL 欄位指進 bundle、MAC 取自 metadata。CREATE 完成後 installer
 	/// 用它回傳；CLI 開機既有 bundle 也走這條。`cpuCount` / `memoryBytes` /
@@ -80,6 +91,8 @@ public enum MacGuestBundleLayout {
 			macAddress: metadata.macAddress
 		)
 	}
+
+	// MARK: Internal
 
 	/// 佈局完整性檢查：回傳五件套中第一個不存在的檔（依固定順序）、齊全回 nil。
 	/// ``GoldenBundle/load(from:)`` 與 ``EphemeralBundle/load(from:)`` 共用的缺件判準。
