@@ -33,6 +33,14 @@ jobs:
             tools: swiftlint version && swiftformat --version
           - name: ci-swift
             tools: swift --version
+          - name: ci-lua
+            # 版本之外再跑一個真的 spec，busted 的 C 模組在兩個直譯器下都要載得起來。
+            tools: >-
+              stylua --version && selene --version && luajit -v && lua5.1 -v && busted --version
+              && mkdir -p /tmp/lua-smoke
+              && echo "describe([[smoke]], function() it([[runs]], function() assert.are.equal(2, 1 + 1) end) end)" > /tmp/lua-smoke/smoke_spec.lua
+              && busted /tmp/lua-smoke
+              && busted --lua=luajit /tmp/lua-smoke
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v3

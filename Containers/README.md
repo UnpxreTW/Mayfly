@@ -1,17 +1,18 @@
 # Linux 容器映像
 
-`mayfly spawn --os linux` 起的是容器，容器裡有什麼由映像決定。這個目錄放的是給 CI job 用的兩顆映像的定義與建置流程。
+`mayfly spawn --os linux` 起的是容器，容器裡有什麼由映像決定。這個目錄放的是給 CI job 用的三顆映像的定義與建置流程。
 
 內建別名 `alpine` 只夠冒煙：它沒有 `/bin/bash`，跑不了 job runner 的步驟腳本。
 
-## 兩顆映像
+## 三顆映像
 
 | 目錄 | 用途 | 內容 |
 |---|---|---|
 | `ci-lint` | 只做靜態檢查的 job | Debian bookworm-slim ＋ git／curl／jq ＋ SwiftLint、SwiftFormat 的 arm64 執行檔（無 Swift toolchain） |
 | `ci-swift` | 在 Linux 上 `swift build` / `swift test` 的 job | 官方 `swift:6.3.3-bookworm` ＋ git／curl／jq |
+| `ci-lua` | Lua 專案（Lua 5.1 方言）的靜態檢查與測試 job | Debian bookworm-slim ＋ git／curl／jq ＋ StyLua、selene 的 arm64 執行檔、Lua 5.1 與 LuaJIT 直譯器、busted（無編譯工具鏈） |
 
-分成兩顆是因為兩種 job 的體積差一個量級：只跑 lint 的 job 不必為了工具鏈多拉幾 GB。
+`ci-lint` 與 `ci-swift` 分成兩顆是因為兩種 job 的體積差一個量級：只跑 lint 的 job 不必為了工具鏈多拉幾 GB。`ci-lua` 給的是另一個語言的 job，跟 Swift 的兩顆不共用工具。
 
 ## 映像要滿足的條件
 
@@ -32,7 +33,7 @@
 建置與推送都由 `Container images` workflow 做，跑在 arm64 runner 上：
 
 - **pull request**：只建置與冒煙，不推。
-- **main** 或 **手動觸發**（`workflow_dispatch`）：建置、冒煙，然後推上 `ghcr.io/unpxretw/mayfly-ci-lint` 與 `ghcr.io/unpxretw/mayfly-ci-swift`，標 `latest` 與該次 commit 的 SHA。
+- **main** 或 **手動觸發**（`workflow_dispatch`）：建置、冒煙，然後推上 `ghcr.io/unpxretw/mayfly-ci-lint`、`ghcr.io/unpxretw/mayfly-ci-swift` 與 `ghcr.io/unpxretw/mayfly-ci-lua`，標 `latest` 與該次 commit 的 SHA。
 
 推完那一次的 job summary 會印出 digest 形的完整參照：
 
@@ -73,7 +74,7 @@ docker build --platform linux/arm64 -t mayfly-ci-lint Containers/ci-lint
 | `version` | 目前只收 `1` |
 | 別名 | 只能是 `[A-Za-z0-9][A-Za-z0-9._-]*`——含 `/` 或 `:` 的字串會被當成完整的 OCI 參照直接使用，寫成別名永遠不會生效，所以改檔當下就會被擋 |
 | `reference` | 貼上一節印出來的 digest 形參照 |
-| `rootfsGiB` | 省略就用內建預設（1 GiB）。兩顆映像的體積差一個量級，大小是逐別名的事，不是一個全域值調得動的 |
+| `rootfsGiB` | 省略就用內建預設（1 GiB）。`ci-lint` 與 `ci-swift` 的體積差一個量級，大小是逐別名的事，不是一個全域值調得動的 |
 
 daemon 啟動時讀這份檔，日誌會印出讀到的路徑與條目數；檔案不在就只用內建別名（`alpine`，冒煙用）。**檔案在但解不開時 daemon 會拒絕啟動**——那份檔是寫給這台機器的意圖，解不開卻照樣起來，`spawn` 會拿內建別名回一個看起來成功的結果，錯誤要到 job 在錯的映像裡跑失敗才浮出來。
 
@@ -123,5 +124,12 @@ shasum -a 256 /tmp/swiftlint.zip
 ```
 
 只釘版本號釘不住內容——release 資產可以被重新上傳，所以 checksum 是必要的，不是裝飾。
+
+`ci-lua` 的版本都釘在 `Containers/ci-lua/Dockerfile` 裡，升版時版本號與 sha256 一起改：
+
+- StyLua：`ARG` 兩行，checksum 取法同上（下載 `stylua-linux-aarch64.zip` 自己算）。
+- selene：`ARG` 兩行。它的 Linux release 資產只有 x86-64，所以改從 crates.io 的發佈套件（`https://static.crates.io/crates/selene/selene-<版本>.crate`）在 Rust 映像裡建，checksum 算的是這個 `.crate` 檔；Rust 映像的版本在該階段的 `FROM` 那行。
+- busted 與它的整串相依：每個 rock 的檔名、網址、checksum 寫在下載那一步，安裝順序寫在下一步。升 busted 時先看新版 rockspec 的 `dependencies`，相依有增減或要升版的，兩步一起改。
+- Lua 5.1 與 LuaJIT：Debian 套件，跟著 base 映像走，不另外釘版本。
 
 Swift toolchain 版本在 `Containers/ci-swift/Dockerfile` 的 `FROM` 那行，跟著 macOS guest 的版本走：兩邊不同版時，同一份 package 在兩軌的結果差異會分不清是平台差異還是版本差異。
