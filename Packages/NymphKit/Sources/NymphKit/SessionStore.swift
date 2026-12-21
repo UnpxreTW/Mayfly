@@ -228,9 +228,10 @@ public actor SessionStore {
 	}
 
 	/// 停 VM + 刪 clone + 移出 table。`force=true` → forceStop；`false` → 優雅停機。已
-	/// stopped 未回收者 destroy 亦正常（只刪 clone）。no-such-id 擲錯。
-	public func destroy(id: String, force: Bool) async throws -> DestroyResult {
-		try await logging(.destroy, sessionID: id, force: force) { trace in
+	/// stopped 未回收者 destroy 亦正常（只刪 clone）。no-such-id 擲錯。`reason` 是請求端給的
+	/// 理由，只進 session 紀錄、不影響停機行為。
+	public func destroy(id: String, force: Bool, reason: String? = nil) async throws -> DestroyResult {
+		try await logging(.destroy, sessionID: id, force: force, reason: reason) { trace in
 			guard let entry: Entry = table[id] else {
 				throw NymphError.noSuchID(id)
 			}
@@ -524,6 +525,7 @@ public actor SessionStore {
 		kind: GuestKind? = nil,
 		command: String? = nil,
 		force: Bool? = nil,
+		reason: String? = nil,
 		_ body: (SessionLogTrace?) async throws -> Value
 	) async throws -> Value {
 		guard let logSink else { return try await body(nil) }
@@ -533,7 +535,8 @@ public actor SessionStore {
 			golden: golden,
 			kind: kind,
 			command: command,
-			force: force
+			force: force,
+			reason: reason
 		)
 		do {
 			let value: Value = try await body(trace)
@@ -732,7 +735,7 @@ extension SessionStore: RequestDispatching {
 				return .status(try await status(id: params.id))
 
 			case let .destroy(params):
-				return .destroy(try await destroy(id: params.id, force: params.force))
+				return .destroy(try await destroy(id: params.id, force: params.force, reason: params.reason))
 
 			case let .executeDetached(params):
 				return .execSubmit(try await executeDetached(
