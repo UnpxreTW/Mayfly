@@ -103,6 +103,9 @@ public struct SessionLogEvent: Sendable, Equatable {
 	/// 停機模式（僅 destroy；true＝forceStop、false＝gracefulStop）。
 	public let force: Bool?
 
+	/// 請求端給的理由（僅 destroy；未給時為 nil）。外來字串，渲染時與 `golden`／`command` 同樣消毒。
+	public let reason: String?
+
 	/// 依發生順序記錄，只收「跑完」的段：會擲錯的段（provision／start／exec）一失敗即不入列；
 	/// `ready` 逾時與 `stop` 停機失敗都被上層吞掉、仍各記一段（逾時是降級、不是錯誤）。
 	/// 缺席的段印 `-`，其耗時可由 ``total`` 減已記段之和粗估——spawn 的 start 失敗另含回滾
@@ -130,6 +133,7 @@ public struct SessionLogEvent: Sendable, Equatable {
 		kind: GuestKind? = nil,
 		command: String? = nil,
 		force: Bool? = nil,
+		reason: String? = nil,
 		segments: [Segment],
 		total: Duration,
 		outcome: Outcome,
@@ -143,6 +147,7 @@ public struct SessionLogEvent: Sendable, Equatable {
 		self.kind = kind
 		self.command = command
 		self.force = force
+		self.reason = reason
 		self.segments = segments
 		self.total = total
 		self.outcome = outcome
@@ -196,6 +201,10 @@ extension SessionLogEvent: CustomStringConvertible {
 			columns.append("stop=" + renderSegment(.stop))
 			columns.append("total=" + SessionLogEvent.renderDuration(total))
 			columns.append("result=" + renderedResult)
+			// 理由只有 destroy 才有：drain 是 daemon 自己在收工，沒有請求端。
+			if operation == .destroy {
+				columns.append("reason=" + SessionLogEvent.renderValue(reason))
+			}
 
 		case .reap:
 			// 沒有 stop 段：被收掉的 session 早就停了，這裡只刪 clone、移出 table。
@@ -261,7 +270,7 @@ extension SessionLogEvent: CustomStringConvertible {
 		character.isWhitespace || character.unicodeScalars.contains { $0.properties.generalCategory == .control }
 	}
 
-	/// 外來字串欄（`golden`／`command`／`id`）：不安全字元換成 `_`、過長截斷。
+	/// 外來字串欄（`golden`／`command`／`id`／`reason`）：不安全字元換成 `_`、過長截斷。
 	private static func renderValue(_ value: String?) -> String {
 		guard
 			let value,
