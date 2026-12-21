@@ -183,9 +183,15 @@ public struct DestroyParams: Codable, Sendable, Equatable {
 	/// true → forceStop；false → ensureStopped(within: grace)。預設 true。
 	public let force: Bool
 
-	public init(id: String, force: Bool = true) {
+	/// 請求端說明為什麼收掉這個 session（例：job 跑完、開機逾時），只寫進 session 紀錄、不影響
+	/// 停機行為。自由文字、可省略：缺這個鍵的請求照樣解得出，值為 nil。與 ``StatusResult/stopReason``
+	/// 不同——那是 daemon 觀察到的停止原因，這是請求端給的理由。
+	public let reason: String?
+
+	public init(id: String, force: Bool = true, reason: String? = nil) {
 		self.id = id
 		self.force = force
+		self.reason = reason
 	}
 }
 
