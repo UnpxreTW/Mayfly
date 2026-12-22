@@ -238,6 +238,28 @@ private final class SessionStoreLogTests {
 		let gracefulEvent: SessionLogEvent = try #require(recorder.events.current.last)
 		#expect(gracefulEvent.segments.map(\.name) == [.stop])
 		#expect(gracefulEvent.force == false)
+		#expect(gracefulEvent.reason == nil)
+	}
+
+	/// destroy 請求帶的理由經 `handle(_:)` 一路帶進紀錄；不影響停機與回應。
+	@Test
+	private func `destroy request reason reaches the log event`() async throws {
+		let recorder: (sink: SessionLogSink, events: Locked<[SessionLogEvent]>) = recordingLogSink()
+		let engine: FakeGuestEngine = .init { FakeGuestControl() }
+		let store: SessionStore = makeStore(engine: engine, sink: recorder.sink)
+		let spawned: SpawnResult = try await store.spawn(
+			golden: "base",
+			cpus: 2,
+			memoryGiB: 2,
+			wait: true,
+			readinessTimeout: .seconds(1)
+		)
+		let response: NymphResponse = await store.handle(.destroy(DestroyParams(id: spawned.id, reason: "job-finished")))
+		#expect(response == .destroy(DestroyResult(id: spawned.id)))
+		let event: SessionLogEvent = try #require(recorder.events.current.last)
+		#expect(event.operation == .destroy)
+		#expect(event.force == true)
+		#expect(event.reason == "job-finished")
 	}
 
 	/// list（app 定時輪詢、會洗版）刻意不記——事件數不因它增加。

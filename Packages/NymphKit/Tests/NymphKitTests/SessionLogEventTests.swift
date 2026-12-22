@@ -57,7 +57,7 @@ private final class SessionLogEventTests {
 		""")
 	}
 
-	/// status 行只有總耗時與狀態；destroy 行帶停機模式與 stop 段。
+	/// status 行只有總耗時與狀態；destroy 行帶停機模式、stop 段，最後是請求端給的理由（未給印 `-`）。
 	@Test
 	private func `status and destroy lines match template`() {
 		let status: SessionLogEvent = .init(
@@ -83,11 +83,40 @@ private final class SessionLogEventTests {
 		)
 		#expect(destroy.description == """
 		nymph: session ts=1970-01-01T00:00:00.000Z op=destroy id=mfly-3fa2c1d9 force=true stop=0.541s \
-		total=0.563s result=ok
+		total=0.563s result=ok reason=-
 		""")
+		let explained: SessionLogEvent = .init(
+			timestamp: Self.timestamp,
+			operation: .destroy,
+			sessionID: "mfly-3fa2c1d9",
+			force: false,
+			reason: "job-finished",
+			segments: [SessionLogEvent.Segment(name: .stop, duration: .milliseconds(541))],
+			total: .milliseconds(563),
+			outcome: .ok
+		)
+		#expect(explained.description.hasSuffix(" force=false stop=0.541s total=0.563s result=ok reason=job-finished"))
 	}
 
-	/// drain 行與 destroy 同一組欄位、只有 `op=` 不同——關機收束一律強制停機，`force=true`。
+	/// destroy 失敗時理由仍在，`error=` 照樣收在最後一欄。
+	@Test
+	private func `failed destroy keeps reason before error`() {
+		let error: ToolError = .init(.noSuchID("mfly-gone"))
+		let event: SessionLogEvent = .init(
+			timestamp: Self.timestamp,
+			operation: .destroy,
+			sessionID: "mfly-gone",
+			force: true,
+			reason: "boot-timeout",
+			segments: [],
+			total: .milliseconds(1),
+			outcome: .error(error)
+		)
+		#expect(event.description.hasSuffix(" result=error reason=boot-timeout error=\(error.code): \(error.message)"))
+	}
+
+	/// drain 行沿用 destroy 的欄位，只差 `op=` 與少了理由欄——關機收束一律強制停機，`force=true`，
+	/// 也沒有請求端可以給理由。
 	@Test
 	private func `drain line renders the destroy columns`() {
 		let drained: SessionLogEvent = .init(
@@ -178,7 +207,7 @@ private final class SessionLogEventTests {
 	/// 外來字串欄的空白與控制字元換成 `_`（前者撐破以空白分欄的格式、後者會被終端解譯成游標
 	/// 指令）、過長截斷。`id` 同受此限——它來自請求，夾帶換行就能偽造出第二行紀錄。
 	@Test
-	private func `identifier golden and command sanitize unsafe characters`() {
+	private func `identifier golden command and reason sanitize unsafe characters`() {
 		let spawn: SessionLogEvent = .init(
 			timestamp: Self.timestamp,
 			operation: .spawn,
@@ -232,6 +261,18 @@ private final class SessionLogEventTests {
 			outcome: .ok
 		)
 		#expect(escaped.description.contains("golden=x_[1Kbase"))
+		let reason: SessionLogEvent = .init(
+			timestamp: Self.timestamp,
+			operation: .destroy,
+			sessionID: "mfly-3fa2c1d9",
+			force: true,
+			reason: "job done\nnymph: session op=spawn",
+			segments: [],
+			total: .zero,
+			outcome: .ok
+		)
+		#expect(!reason.description.contains("\n"))
+		#expect(reason.description.hasSuffix(" reason=job_done_nymph:_session_op=spawn"))
 	}
 
 	/// 起訖兩端各給一句話，句中帶著 session id——只讀紀錄那一面的人靠它找回資料行。

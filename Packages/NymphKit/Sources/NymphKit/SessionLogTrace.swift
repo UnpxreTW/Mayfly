@@ -20,7 +20,8 @@ internal final class SessionLogTrace {
 		golden: String? = nil,
 		kind: GuestKind? = nil,
 		command: String? = nil,
-		force: Bool? = nil
+		force: Bool? = nil,
+		reason: String? = nil
 	) {
 		let clock: ContinuousClock = .init()
 		let now: ContinuousClock.Instant = clock.now
@@ -31,6 +32,7 @@ internal final class SessionLogTrace {
 		self.kind = kind
 		self.command = command
 		self.force = force
+		self.reason = reason
 		self.started = now
 		self.lastMark = now
 	}
@@ -62,6 +64,7 @@ internal final class SessionLogTrace {
 			kind: kind,
 			command: command,
 			force: force,
+			reason: reason,
 			segments: segments,
 			total: started.duration(to: clock.now),
 			outcome: outcome,
@@ -87,6 +90,9 @@ internal final class SessionLogTrace {
 
 	/// 停機模式（destroy 依請求、drain 恆為強制）。
 	private let force: Bool?
+
+	/// 請求端給的理由（僅 destroy）。
+	private let reason: String?
 
 	/// 進入操作的時刻。
 	private let started: ContinuousClock.Instant

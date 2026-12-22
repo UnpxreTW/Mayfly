@@ -39,6 +39,7 @@ private final class NymphProtocolTests {
 			.list(ListParams(all: true)),
 			.status(StatusParams(id: "mfly-2")),
 			.destroy(DestroyParams(id: "mfly-3", force: false)),
+			.destroy(DestroyParams(id: "mfly-4", reason: "job-finished")),
 			.executeDetached(ExecuteParams(id: "mfly-1", command: ["make"], timeoutSeconds: 600)),
 			.execOutput(ExecOutputParams(execID: "exec-1", tailBytes: 4096)),
 			.execOutput(ExecOutputParams(execID: "exec-1")),
@@ -125,6 +126,18 @@ private final class NymphProtocolTests {
 		#expect(throws: (any Error).self) {
 			try JSONDecoder().decode(NymphRequest.self, from: Data(line.utf8))
 		}
+	}
+
+	/// 不帶 `reason` 鍵的 destroy 請求照樣解得出、理由為 nil——沒有這個欄位的呼叫端不受影響。
+	/// 帶了就照解。編碼端與解碼端一起改動時來回測試抓不到相容性破壞，兩條路因此都用手寫 JSON 鎖住。
+	@Test
+	private func `destroy request reason is optional on the wire`() throws {
+		let bare: String = #"{"destroy":{"_0":{"id":"mfly-3","force":true}}}"#
+		let decodedBare: NymphRequest = try JSONDecoder().decode(NymphRequest.self, from: Data(bare.utf8))
+		#expect(decodedBare == .destroy(DestroyParams(id: "mfly-3", force: true, reason: nil)))
+		let explained: String = #"{"destroy":{"_0":{"id":"mfly-3","force":false,"reason":"boot-timeout"}}}"#
+		let decodedExplained: NymphRequest = try JSONDecoder().decode(NymphRequest.self, from: Data(explained.utf8))
+		#expect(decodedExplained == .destroy(DestroyParams(id: "mfly-3", force: false, reason: "boot-timeout")))
 	}
 
 	/// 明示的 `os` 照解；未知字面值解碼即失敗（不猜、不回退某一顆引擎）。
