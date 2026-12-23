@@ -149,6 +149,10 @@ enum NymphToolInvoker {
 		case "not_ready":
 			return "the session is not ready"
 
+		case "network_not_ready":
+			return "the host network for guests is not ready yet and no session was created; "
+				+ "the daemon keeps retrying, so try spawning again later"
+
 		case "ip_unavailable":
 			return "the session is ready but no IP is resolvable yet"
 
