@@ -58,6 +58,7 @@ final class LinuxGuestControl: GuestControl, @unchecked Sendable {
 	}
 
 	func start() async throws {
+		try network?.checkAcceptsGuests()
 		let canStart: Bool = withLock {
 			guard lifecycleState == .idle else { return false }
 			lifecycleState = .booting
