@@ -114,6 +114,7 @@ private final class NymphProtocolTests {
 		#expect(ToolError(.execNotRunning("e")).code == "exec_not_running")
 		#expect(ToolError(.notAppleSilicon).code == "not_apple_silicon")
 		#expect(ToolError(.engineUnavailable(.linux)).code == "engine_unavailable")
+		#expect(ToolError(.networkNotReady("d")).code == "network_not_ready")
 		#expect(ToolError(.internalFailure("d")).code == "internal_error")
 	}
 
