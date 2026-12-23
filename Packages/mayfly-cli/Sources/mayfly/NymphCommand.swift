@@ -24,6 +24,9 @@ import Darwin
 /// 每種 guest 各掛一顆引擎：macOS 走 ``RealGuestEngine``、Linux 走 `LinuxGuestEngine`。
 /// spawn 依請求帶的 `os` 欄挑引擎，沒掛引擎的種類回 `engine_unavailable`、不由別顆代打。
 ///
+/// 起來之後先把 Linux 共享網路備妥才接 spawn，macOS 與 Linux 都等；期間 spawn 回 `network_not_ready`
+/// 並附原因（MCP 端只給固定訊息），list／status／execute／destroy 照常。為何 macOS 也要等見 ``LinuxNetworkSupervisor``。
+///
 /// arm64 限定（引擎觸碰 Virtualization.framework）；非 Apple Silicon 比照 `run` 明確擋下。
 struct NymphCommand: AsyncParsableCommand {
 
@@ -100,9 +103,16 @@ struct NymphCommand: AsyncParsableCommand {
 			resolver: .fromEnvironment(),
 			username: guestUsername
 		)
-		// 網路交給 provider 持有：整支 daemon 共用一顆、第一次 Linux spawn 才建。啟動期不建，
-		// vmnet 開不起來時 macOS 路徑不受牽連（`--linux-network none` 則從頭就不接網路）。
+		// 網路整支 daemon 共用一顆，由 supervisor 在啟動後立刻備妥並一直看著；沒備妥之前 macOS 與 Linux
+		// 的 spawn 都不接，因為 Linux 網路的 bridge 不在時開起來的 macOS guest，之後會被 Linux guest 的
+		// 開機打斷。備妥失敗只影響新的 spawn：daemon 照常服務其他操作並自動重試。`--linux-network none`
+		// 沒有網路要等。
 		let networkProvider: LinuxNetworkProvider = .init(mode: networkMode)
+		let networkSupervisor: LinuxNetworkSupervisor = .init(
+			provider: networkProvider,
+			mode: networkMode,
+			report: NymphCommand.log(networkEvent:)
+		)
 		let imageManifest: LinuxImageManifest? = try NymphCommand.loadImageManifest()
 		let linuxEngine: LinuxGuestEngine = .init(
 			resolver: .init(manifest: imageManifest),
@@ -115,12 +125,15 @@ struct NymphCommand: AsyncParsableCommand {
 			maxSessions: maxSessions,
 			maxLinuxSessions: maxLinuxSessions,
 			cloneRegistry: registry,
+			spawnRefusal: { await networkSupervisor.refusalReason() },
 			logSink: logSink
 		)
 		let socketURL: URL = NymphPaths.socketURL()
 		let server: NymphServer = .init(socketPath: socketURL, dispatcher: store)
 		try server.start()
 		CommandOutput.logger.info("listening on \(socketURL.path)")
+		let networkSupervision: Task<Void, Never> = .init { await networkSupervisor.run() }
+		defer { networkSupervision.cancel() }
 		// SIGTERM / SIGINT → drain + shutdown + exit；sources 綁在 run() frame（下方阻塞
 		// 迴圈維持存活）。
 		let sources: [any DispatchSourceSignal] = Self.installDrainHandlers(store: store, server: server)
@@ -137,14 +150,14 @@ struct NymphCommand: AsyncParsableCommand {
 
 	/// 啟動日誌那一行的網路描述。
 	///
-	/// vmnet 明寫「首次 session 才建」——這一行印出來時網路還不存在，寫成既成事實會讓讀日誌
-	/// 的人把「daemon 起來了」當成「網路已經備妥」。
+	/// vmnet 明寫「備妥之前不接 spawn」——這一行印出來時網路還不存在，寫成既成事實會讓讀日誌
+	/// 的人把「daemon 起來了」當成「網路已經備妥」。備妥與否之後另有一行。
 	/// - Parameter mode: 啟動參數解出來的模式。
 	/// - Returns: 接在 `linux network: ` 後面的描述。
 	private static func startupDescription(for mode: LinuxNetworkMode) -> String {
 		switch mode {
 		case .vmnet:
-			"vmnet (mtu \(LinuxContainerNetwork.defaultMTU), created on first session)"
+			"vmnet (mtu \(LinuxContainerNetwork.defaultMTU), preparing; spawns are refused until it is ready)"
 
 		case .disabled:
 			"none"
@@ -173,6 +186,11 @@ struct NymphCommand: AsyncParsableCommand {
 			CommandOutput.logger.error("linux images: \(error)")
 			throw ExitCode(1)
 		}
+	}
+
+	/// Linux 共享網路的狀態變化各寫一行紀錄；失敗與失去用 `warning`，就緒與恢復用 `info`。
+	private static func log(networkEvent event: LinuxNetworkEvent) {
+		CommandOutput.logger.log(level: event.isProblem ? .warning : .info, "\(event)")
 	}
 
 	/// store 每次操作的落點：資料行照舊直寫 stderr，起訖兩種事件另在紀錄面留一行 `info`。
