@@ -321,6 +321,23 @@ private final class NymphToolInvokerTests {
 		#expect(result.structuredContent == ["code": "no_such_id", "message": "no session with the requested id"])
 	}
 
+	/// 網路沒備妥時的 spawn：訊息要說沒有開出 session、晚點重送，不能讓呼叫端去等一台不存在的 session。
+	@Test
+	private func `network not ready tells the client to spawn again later`() async throws {
+		let harness: (client: NymphClient, dispatcher: RecordingDispatcher, server: NymphServer) =
+			makeHarness(response: .toolError(ToolError(code: "network_not_ready", message: "vmnet status 1009")))
+		defer { harness.server.shutdown() }
+		let result: CallTool.Result = await NymphToolInvoker.handle(
+			.init(name: "spawn", arguments: ["golden": "base", "os": "mac"]),
+			client: harness.client
+		)
+		#expect(result.isError == true)
+		#expect(result.structuredContent?.objectValue?["code"] == "network_not_ready")
+		let message: String = try #require(result.structuredContent?.objectValue?["message"]?.stringValue)
+		#expect(message.contains("no session was created"))
+		#expect(message.contains("try spawning again later"))
+	}
+
 	/// daemon 原始訊息夾帶 host 絕對路徑（`clone_failed` 帶 `clone failed: <path>`）時，shim
 	/// **只放行通稱化訊息**——對外整份 `CallTool.Result`（`content` 人讀文字 + `structuredContent`
 	/// 機器可讀）序列化後**都不含**該 host 路徑，`code` 仍原樣 actionable。
