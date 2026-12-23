@@ -26,6 +26,7 @@ let package = Package(
 				.product(name: "NymphKit", package: "NymphKit"),
 				.product(name: "MachineKit", package: "MachineKit"),
 				.product(name: "Containerization", package: "containerization"),
+				.product(name: "ContainerizationExtras", package: "containerization"),
 				.product(name: "ContainerizationOCI", package: "containerization"),
 				.product(name: "ContainerizationOS", package: "containerization"),
 			],
