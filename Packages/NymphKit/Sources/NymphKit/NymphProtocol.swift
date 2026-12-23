@@ -375,6 +375,9 @@ public struct ToolError: Codable, Sendable, Equatable, Error {
 		case let .engineUnavailable(kind):
 			self.init(code: "engine_unavailable", message: "no engine is registered for guest kind: \(kind.rawValue)")
 
+		case let .networkNotReady(detail):
+			self.init(code: "network_not_ready", message: detail)
+
 		case let .internalFailure(detail):
 			self.init(code: "internal_error", message: detail)
 		}
