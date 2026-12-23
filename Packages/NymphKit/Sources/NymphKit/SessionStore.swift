@@ -36,6 +36,9 @@ public actor SessionStore {
 	///     還有人握著的 session（spawn 尚未回、execute 進行中）照樣佔席、也不被回收。
 	///   - gracePeriod: `destroy force=false` 的優雅停機上限。
 	///   - cloneRegistry: 孤兒回收登記（nil＝不登記、僅記憶體 table）。
+	///   - spawnRefusal: 每次 spawn 先問一次「現在為什麼不能開新 guest」，不分種類；回 nil＝可以開，
+	///     回文字就以 ``NymphError/networkNotReady(_:)`` 回絕並附上那段文字。只擋 spawn，其餘操作照常。
+	///     nil＝不設這一關。
 	///   - logSink: session 操作紀錄的落點（nil＝關閉、零量測）。**開啟時每次操作多讀一次
 	///     `clock`**（事件時間戳），依賴 clock 呼叫次數的測試須自行注入固定時鐘。
 	///   - clock: 時間源（uptime 計算；測試注入固定值）。
@@ -46,6 +49,7 @@ public actor SessionStore {
 		maxLinuxSessions: Int = 2,
 		gracePeriod: Duration = .seconds(30),
 		cloneRegistry: CloneRegistry? = nil,
+		spawnRefusal: (@Sendable () async -> String?)? = nil,
 		logSink: SessionLogSink? = nil,
 		clock: @escaping @Sendable () -> Date = { Date() },
 		makeHandle: @escaping @Sendable () -> String = { SessionStore.randomHandle() }
@@ -55,6 +59,7 @@ public actor SessionStore {
 		self.maxLinuxSessions = maxLinuxSessions
 		self.gracePeriod = gracePeriod
 		self.cloneRegistry = cloneRegistry
+		self.spawnRefusal = spawnRefusal
 		self.logSink = logSink
 		self.clock = clock
 		self.makeHandle = makeHandle
@@ -106,11 +111,14 @@ public actor SessionStore {
 	) async throws -> SpawnResult {
 		try await logging(.spawn, golden: golden, kind: kind) { trace in
 			guard let engine: any GuestEngine = engines[kind] else { throw NymphError.engineUnavailable(kind) }
+			if let reason: String = await spawnRefusal?() {
+				throw NymphError.networkNotReady(reason)
+			}
 			let ceiling: Int = limit(for: kind)
 			// 先佔位、再計數，且把自己那一席一併算進去（於是邊界是 `>` 而不是 `<`）。計數本身含
 			// await——回收那一趟要向控制面查狀態——actor 期間可重入，「數完才佔位」會讓兩個同時
 			// 進來的請求各自數到同一個較小值而雙雙放行。反過來先佔位，後到的那個必定看得見前一個
-			// 的席位：席位是在任何 await 之前掛上的，而計數的第一趟（走訪佔位席）整趟沒有等待點。
+			// 的席位：席位是在計數的任何 await 之前掛上的，而計數的第一趟（走訪佔位席）整趟沒有等待點。
 			// 席位撐到整趟 spawn 回傳才放，另一件事也一併成立：start / waitUntilReady 期間 guest
 			// 若自行停機，別人的准入回收不會把這條當成殘留收走——那會讓呼叫端拿到一個當場即
 			// noSuchID 的 handle、紀錄面的「訖」還排在「起」之前。
@@ -146,6 +154,8 @@ public actor SessionStore {
 				try? provisioned.control.destroyClone()
 				cloneRegistry?.remove(provisioned.clonePath)
 				table[id] = nil
+				// 備妥期間網路被換掉也是「晚點重送就好」，不能混成內部錯誤。
+				if case .networkNotReady = error as? NymphError { throw error }
 				throw NymphError.internalFailure("spawn start failed: \(error)")
 			}
 			guard wait else {
@@ -346,6 +356,9 @@ public actor SessionStore {
 
 	/// 孤兒回收登記。
 	private let cloneRegistry: CloneRegistry?
+
+	/// 現在為什麼不能開新 guest；nil＝不設這一關。
+	private let spawnRefusal: (@Sendable () async -> String?)?
 
 	/// session 操作紀錄的落點；nil＝關閉。
 	private let logSink: SessionLogSink?
