@@ -644,6 +644,59 @@ private final class SessionStoreTests {
 		#expect(mac.lastControl == nil)
 	}
 
+	/// 網路沒備妥：macOS 與 Linux 的 spawn 都回絕、原因原樣帶出、不佔席也不碰引擎；其餘操作照常；備妥後
+	/// 同一個 store 就接。
+	@Test
+	private func `spawn of either kind is refused until the network is ready`() async throws {
+		let refusal: Locked<String?> = .init(nil)
+		let mac: FakeGuestEngine = .init()
+		let linux: FakeGuestEngine = .init()
+		let store: SessionStore = .init(
+			engines: [.mac: mac, .linux: linux],
+			maxSessions: 2,
+			maxLinuxSessions: 1,
+			spawnRefusal: { refusal.current },
+			makeHandle: sequentialHandles()
+		)
+		let running: SpawnResult = try await store.spawn(
+			golden: "base",
+			kind: .mac,
+			cpus: 2,
+			memoryGiB: 2,
+			wait: true,
+			readinessTimeout: .seconds(1)
+		)
+		refusal.withLock { $0 = "bridge is gone" }
+		for kind: GuestKind in GuestKind.allCases {
+			let response: NymphResponse = await store.handle(.spawn(SpawnParams(golden: "base", os: kind)))
+			#expect(response == .toolError(ToolError(code: "network_not_ready", message: "bridge is gone")))
+		}
+		#expect(mac.produced.current.count == 1)
+		#expect(linux.produced.current.isEmpty)
+		#expect(await store.list(all: true).sessions.map(\.id) == [running.id])
+		#expect(try await store.status(id: running.id).summary.state == .ready)
+		#expect(try await store.destroy(id: running.id, force: true).destroyed)
+		refusal.withLock { $0 = nil }
+		for kind: GuestKind in GuestKind.allCases {
+			let response: NymphResponse = await store.handle(.spawn(SpawnParams(golden: "base", os: kind)))
+			guard case .spawn = response else {
+				Issue.record("預期 spawn、得 \(response)")
+				return
+			}
+		}
+	}
+
+	/// guest 備妥期間網路被換掉：回同一個錯誤碼、不包成內部錯誤，也不留下 session。
+	@Test
+	private func `network replaced during provisioning is reported as not ready`() async {
+		let engine: FakeGuestEngine = .init { FakeGuestControl(startError: .networkNotReady("network was replaced")) }
+		let store: SessionStore = .init(engines: [.linux: engine], makeHandle: sequentialHandles())
+		let response: NymphResponse = await store.handle(.spawn(SpawnParams(golden: "base", os: .linux)))
+		#expect(response == .toolError(ToolError(code: "network_not_ready", message: "network was replaced")))
+		#expect(await store.list(all: true).sessions.isEmpty)
+		#expect(engine.lastControl?.recorded.current.destroyed == true)
+	}
+
 	/// 沒註冊該 kind 的引擎 → engineUnavailable（不退回別顆引擎代打），對外 code 穩定。
 	@Test
 	private func `spawn without an engine for the kind fails loudly`() async {

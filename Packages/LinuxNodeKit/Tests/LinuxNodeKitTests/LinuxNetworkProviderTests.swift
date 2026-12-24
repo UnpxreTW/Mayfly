@@ -7,6 +7,7 @@
 //  SPDX-License-Identifier: Apache-2.0
 
 @testable import LinuxNodeKit
+import NymphKit
 import Testing
 
 // MARK: - LinuxNetworkProviderTests
@@ -35,7 +36,7 @@ private final class LinuxNetworkProviderTests {
 		#expect(factory.calls == 1)
 	}
 
-	/// 建立時機是首次取用、不是 provider 生出來的當下——啟動期不該碰 vmnet。
+	/// 建立時機是首次取用、不是 provider 生出來的當下——建不起來要由取用的那一方處理，不能讓 daemon 起不來。
 	@Test
 	private func `defers building until the network is first requested`() {
 		let factory: RecordingNetworkFactory = .init()
@@ -52,6 +53,21 @@ private final class LinuxNetworkProviderTests {
 		#expect(throws: RecordingNetworkFactory.Failure.unavailable) { try provider.network() }
 		#expect(throws: RecordingNetworkFactory.Failure.unavailable) { try provider.network() }
 		#expect(factory.calls == 2)
+	}
+
+	/// 丟掉之後重建一顆；拿舊的那顆再丟一次，不會把新的丟掉。
+	@Test
+	private func `builds a new network after the current one is discarded`() throws {
+		let factory: RecordingNetworkFactory = .init()
+		let provider: LinuxNetworkProvider = .init(factory: factory.make)
+		let first: LinuxContainerNetwork = try #require(try provider.network())
+		provider.discard(first)
+		#expect(throws: NymphError.self) { try first.checkAcceptsGuests() }
+		let second: LinuxContainerNetwork = try #require(try provider.network())
+		#expect(first !== second)
+		#expect(throws: Never.self) { try second.checkAcceptsGuests() }
+		provider.discard(first)
+		#expect(try provider.network() === second)
 	}
 
 	/// 對外字面值：`--linux-network` 收的是 `vmnet` 與 `none`（case 名 `disabled` 不外露）。

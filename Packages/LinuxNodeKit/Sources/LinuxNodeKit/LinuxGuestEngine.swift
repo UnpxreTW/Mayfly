@@ -41,8 +41,8 @@ public struct LinuxGuestEngine: GuestEngine {
 	///   - initfsReference: vminitd guest agent 的 OCI 參照。
 	///   - rootfsSizeInBytes: 別名沒指定大小時的 rootfs 上限，沿用 PoC 驗證過的 1 GiB；
 	///     別名表（``LinuxImageManifest``）寫了 `rootfsGiB` 的條目以該值為準。
-	///   - networkProvider: 容器網路的來源。整支 daemon 共用一顆網路，由 provider 持有並在
-	///     第一次 provision 時才建（見 ``LinuxNetworkProvider``）；不接網路的 provider
+	///   - networkProvider: 容器網路的來源。整支 daemon 共用一顆網路，由 provider 持有；
+	///     何時建見 ``LinuxNetworkProvider``；不接網路的 provider
 	///     恆回 `nil`，容器沒有對外連線、也不會有 IP。**無預設值**：接不接網路是部署決策，
 	///     漏傳就靜默沒網路正是這裡最難查的失敗，故要求呼叫端明講。
 	public init(
@@ -100,8 +100,8 @@ public struct LinuxGuestEngine: GuestEngine {
 		guard memoryGiB > 0, UInt64(memoryGiB) <= UInt64.max >> 30 else {
 			throw NymphError.internalFailure("memory_gib out of range: \(memoryGiB)")
 		}
-		// 網路在此取用（首次呼叫才真的建）：啟動期不建網，vmnet 開不起來時只有 Linux spawn
-		// 失敗、macOS 路徑照常。失敗包成 clone_failed——這一次 spawn 確實沒能備妥 guest。
+		// daemon 就緒後才接 spawn，走到這裡時網路通常已經建好；燒映像時則是第一次取用、當場才建。
+		// 建不起來就包成 clone_failed——這一次確實沒能備妥 guest。
 		let network: LinuxContainerNetwork?
 		do {
 			network = try networkProvider.network()

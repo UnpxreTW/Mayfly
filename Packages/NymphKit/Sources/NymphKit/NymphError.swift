@@ -51,6 +51,12 @@ public enum NymphError: Error, Sendable, Equatable {
 	/// 這個 daemon 沒有註冊對應 ``GuestKind`` 的引擎（請求合法、但此 host 開不了該種 guest）。
 	case engineUnavailable(GuestKind)
 
+	/// guest 要用的共享網路還沒備妥，現在不開新 guest（帶原因；失敗等待重試時另帶已試次數與下次重試時間）。
+	///
+	/// 與 ``notReady`` 分開：那是某一台 session 還不能連入，這裡根本還沒有 session，等 session 或查它的
+	/// 狀態都沒有用，該做的是晚點重送 spawn。
+	case networkNotReady(String)
+
 	/// 其餘未歸類的內部錯誤（帶描述）。
 	case internalFailure(String)
 }
