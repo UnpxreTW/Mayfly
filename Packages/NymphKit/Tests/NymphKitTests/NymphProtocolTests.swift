@@ -43,6 +43,7 @@ private final class NymphProtocolTests {
 			.executeDetached(ExecuteParams(id: "mfly-1", command: ["make"], timeoutSeconds: 600)),
 			.execOutput(ExecOutputParams(execID: "exec-1", tailBytes: 4096)),
 			.execOutput(ExecOutputParams(execID: "exec-1")),
+			.execOutput(ExecOutputParams(execID: "exec-1", standardOutputOffset: 12, standardErrorOffset: 0)),
 			.execCancel(ExecCancelParams(execID: "exec-1")),
 		]
 		for request in requests {
@@ -69,7 +70,9 @@ private final class NymphProtocolTests {
 				standardErrorTruncated: false,
 				lastOutputAt: Date(timeIntervalSince1970: 1000),
 				exit: nil,
-				endedAt: nil
+				endedAt: nil,
+				standardOutputRange: ExecOutputRange(start: 7, end: 10),
+				standardErrorRange: ExecOutputRange(start: 0, end: 0)
 			)),
 			.execCancel(ExecOutputResult(
 				state: .cancelled,
@@ -86,6 +89,29 @@ private final class NymphProtocolTests {
 		for response in responses {
 			#expect(try roundTrip(response) == response)
 		}
+	}
+
+	/// 舊版 client 的 execOutput 請求沒有位置欄位：照解、兩個位置都是 nil。
+	@Test
+	private func `exec output params without offsets decode`() throws {
+		let json: String = #"{"execID":"exec-1","tailBytes":4096}"#
+		let params: ExecOutputParams = try JSONDecoder().decode(ExecOutputParams.self, from: Data(json.utf8))
+		#expect(params.execID == "exec-1")
+		#expect(params.tailBytes == 4096)
+		#expect(params.standardOutputOffset == nil)
+		#expect(params.standardErrorOffset == nil)
+	}
+
+	/// 舊版 daemon 的 execOutput 回應沒有位置欄位：照解、兩段位置都是 nil。
+	@Test
+	private func `exec output result without ranges decodes`() throws {
+		let json: String = #"{"state":"running","standardOutput":"out","standardError":"","#
+			+ #""standardOutputTruncated":true,"standardErrorTruncated":false}"#
+		let result: ExecOutputResult = try JSONDecoder().decode(ExecOutputResult.self, from: Data(json.utf8))
+		#expect(result.standardOutput == "out")
+		#expect(result.standardOutputTruncated)
+		#expect(result.standardOutputRange == nil)
+		#expect(result.standardErrorRange == nil)
 	}
 
 	/// execute 輸出含換行也安全（JSON 字串轉義 `\n`、payload 保持單行、換行分幀不破）。

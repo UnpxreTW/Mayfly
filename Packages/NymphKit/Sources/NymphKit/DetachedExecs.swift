@@ -49,25 +49,40 @@ internal struct DetachedExecs {
 	/// - Parameters:
 	///   - record: 紀錄。
 	///   - tailBytes: 每條串流只取最後這麼多 bytes；nil＝全部。
+	///   - standardOutputOffset: 標準輸出從哪個位置開始取；nil＝從保留的開頭。
+	///   - standardErrorOffset: 標準錯誤從哪個位置開始取；nil＝從保留的開頭。
 	/// - Returns: 輸出與狀態。
-	internal static func output(of record: Record, tailBytes: Int?) -> ExecOutputResult {
+	internal static func output(
+		of record: Record,
+		tailBytes: Int?,
+		standardOutputOffset: Int? = nil,
+		standardErrorOffset: Int? = nil
+	) -> ExecOutputResult {
 		let standardOutput: OutputTailBuffer.Snapshot = record.standardOutput.snapshot()
 		let standardError: OutputTailBuffer.Snapshot = record.standardError.snapshot()
-		let outputTail: (text: String, cut: Bool) = tail(of: standardOutput.data, limit: tailBytes)
-		let errorTail: (text: String, cut: Bool) = tail(of: standardError.data, limit: tailBytes)
+		let ended: Bool = record.outcome != nil
+		let outputExcerpt: Excerpt = excerpt(
+			of: standardOutput,
+			from: standardOutputOffset,
+			tailBytes: tailBytes,
+			ended: ended
+		)
+		let errorExcerpt: Excerpt = excerpt(of: standardError, from: standardErrorOffset, tailBytes: tailBytes, ended: ended)
 		var exitCode: Int32?
 		if case let .exited(code) = record.outcome {
 			exitCode = code
 		}
 		return ExecOutputResult(
 			state: state(of: record.outcome),
-			standardOutput: outputTail.text,
-			standardError: errorTail.text,
-			standardOutputTruncated: standardOutput.truncated || outputTail.cut,
-			standardErrorTruncated: standardError.truncated || errorTail.cut,
+			standardOutput: outputExcerpt.text,
+			standardError: errorExcerpt.text,
+			standardOutputTruncated: outputExcerpt.truncated,
+			standardErrorTruncated: errorExcerpt.truncated,
 			lastOutputAt: [standardOutput.lastWriteAt, standardError.lastWriteAt].compactMap(\.self).max(),
 			exit: exitCode,
-			endedAt: record.endedAt
+			endedAt: record.endedAt,
+			standardOutputRange: outputExcerpt.range,
+			standardErrorRange: errorExcerpt.range
 		)
 	}
 
@@ -112,6 +127,19 @@ internal struct DetachedExecs {
 
 	// MARK: Private
 
+	/// 從一條串流取出的一段。
+	private struct Excerpt {
+
+		/// 解成文字的內容。
+		internal let text: String
+
+		/// 內容在整條串流中的位置。
+		internal let range: ExecOutputRange
+
+		/// 要求的起點到 ``range`` 開頭之間是否缺了一段。
+		internal let truncated: Bool
+	}
+
 	/// 終局 → 對外狀態。
 	/// - Parameter outcome: 終局；nil＝還在跑。
 	/// - Returns: 對外狀態。
@@ -130,21 +158,59 @@ internal struct DetachedExecs {
 		}
 	}
 
-	/// 取最後 `limit` bytes 並解成文字；切點往後挪到 UTF-8 字元邊界。
+	/// 從緩衝取出要回傳的一段並解成文字；因 `tailBytes` 切開時，切點往後挪到 UTF-8 字元邊界。
 	/// - Parameters:
-	///   - data: 原始 bytes。
-	///   - limit: 上限；nil＝全部。
-	/// - Returns: 文字與是否被截短。
-	private static func tail(of data: Data, limit: Int?) -> (text: String, cut: Bool) {
-		guard
-			let limit,
-			data.count > max(0, limit)
-		else { return (String(decoding: data, as: UTF8.self), false) }
-		var start: Int = data.endIndex - max(0, limit)
-		while start < data.endIndex, data[start] & 0b1100_0000 == 0b1000_0000 {
-			start += 1
+	///   - snapshot: 緩衝目前的內容。
+	///   - offset: 從整條串流的哪個位置開始；nil＝從保留的開頭，負值當 0。
+	///   - tailBytes: 最多取最後這麼多 bytes；nil＝全部。
+	///   - ended: 命令是否已結束。還在跑又有給位置時，結尾沒收完的字元留到下一次。
+	/// - Returns: 取出的那一段。
+	private static func excerpt(
+		of snapshot: OutputTailBuffer.Snapshot,
+		from offset: Int?,
+		tailBytes: Int?,
+		ended: Bool
+	) -> Excerpt {
+		let bytes: [UInt8] = .init(snapshot.data)
+		let requested: Int = max(0, offset ?? 0)
+		let heldBack: Int = offset == nil || ended ? 0 : unfinishedSuffixLength(of: bytes)
+		var lower: Int = min(max(0, requested - snapshot.droppedBytes), bytes.count)
+		// 要求的位置之前的 bytes 不留到下一次：否則結尾會退到讀取端已讀過的地方，同一段又回一次。
+		let upper: Int = max(lower, bytes.count - heldBack)
+		if let tailBytes, upper - lower > max(0, tailBytes) {
+			lower = upper - max(0, tailBytes)
+			while lower < upper, bytes[lower] & 0b1100_0000 == 0b1000_0000 {
+				lower += 1
+			}
 		}
-		return (String(decoding: data[start...], as: UTF8.self), true)
+		let range: ExecOutputRange = .init(start: snapshot.droppedBytes + lower, end: snapshot.droppedBytes + upper)
+		return Excerpt(
+			text: String(decoding: bytes[lower ..< upper], as: UTF8.self),
+			range: range,
+			truncated: range.start > requested
+		)
+	}
+
+	/// 結尾那個還沒收完的 UTF-8 字元佔幾個 bytes（0–3）；結尾完整、或看不出是字元開頭時為 0。
+	/// - Parameter bytes: 原始 bytes。
+	/// - Returns: 沒收完的 bytes 數。
+	private static func unfinishedSuffixLength(of bytes: [UInt8]) -> Int {
+		for (index, byte) in bytes.suffix(3).reversed().enumerated() {
+			let received: Int = index + 1
+			switch byte {
+			case 0x80 ... 0xBF:
+				continue
+			case 0xC2 ... 0xDF:
+				return received < 2 ? received : 0
+			case 0xE0 ... 0xEF:
+				return received < 3 ? received : 0
+			case 0xF0 ... 0xF4:
+				return received < 4 ? received : 0
+			default:
+				return 0
+			}
+		}
+		return 0
 	}
 
 	/// 隨機 id：`exec-` 加 8 個 hex 字元；撞號由 ``insert(_:)`` 重抽。

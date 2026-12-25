@@ -49,6 +49,23 @@ private final class OutputTailBufferTests {
 		#expect(!snapshot.text.unicodeScalars.contains { $0.value == 0xFFFD })
 	}
 
+	/// 丟掉的 bytes 逐次累計，為了對齊字元邊界多丟的也算進去。
+	@Test
+	private func `counts dropped bytes`() {
+		let buffer: OutputTailBuffer = .init(capacity: 4)
+		buffer.append(Data("abcd".utf8))
+		#expect(buffer.snapshot().droppedBytes == 0)
+		buffer.append(Data("ef".utf8))
+		#expect(buffer.snapshot().droppedBytes == 2)
+		// 保留的是「cdef」；再寫 3 byte 的「中」，上限 4 只切掉「cde」。
+		buffer.append(Data("中".utf8))
+		#expect(buffer.snapshot().droppedBytes == 5)
+		// 「f中」再加「文」：切點落在「中」裡面，整個「中」一起丟。
+		buffer.append(Data("文".utf8))
+		#expect(buffer.snapshot().text == "文")
+		#expect(buffer.snapshot().droppedBytes == 9)
+	}
+
 	/// 空資料不算寫入：不更新最後寫入時間。
 	@Test
 	private func `empty append does not touch last write time`() {
