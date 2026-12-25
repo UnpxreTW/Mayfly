@@ -38,12 +38,7 @@ public struct ExecOutputParams: Codable, Sendable, Equatable {
 	///   - tailBytes: 每條串流只回最後這麼多 bytes；nil＝全部。
 	///   - standardOutputOffset: 標準輸出從哪個位置開始回；nil＝從保留的開頭。
 	///   - standardErrorOffset: 標準錯誤從哪個位置開始回；nil＝從保留的開頭。
-	public init(
-		execID: String,
-		tailBytes: Int? = nil,
-		standardOutputOffset: Int? = nil,
-		standardErrorOffset: Int? = nil
-	) {
+	public init(execID: String, tailBytes: Int? = nil, standardOutputOffset: Int? = nil, standardErrorOffset: Int? = nil) {
 		self.execID = execID
 		self.tailBytes = tailBytes
 		self.standardOutputOffset = standardOutputOffset

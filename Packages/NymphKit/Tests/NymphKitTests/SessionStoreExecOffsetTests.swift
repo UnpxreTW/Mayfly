@@ -185,8 +185,6 @@ private final class SessionStoreExecOffsetTests {
 		#expect(output.standardError == "r")
 	}
 
-	// MARK: Private
-
 	/// 開一台 session 並起一條背景 exec，輸出由測試直接寫入。
 	private func startExec() async throws -> RunningExec {
 		let engine: FakeGuestEngine = .init()
@@ -211,7 +209,7 @@ private final class SessionStoreExecOffsetTests {
 	}
 }
 
-// MARK: - 測試輔助
+// MARK: - RunningExec
 
 /// 一條跑著的背景 exec 與讀它輸出的捷徑。
 private struct RunningExec {

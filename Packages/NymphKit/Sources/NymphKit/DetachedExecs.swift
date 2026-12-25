@@ -67,12 +67,7 @@ internal struct DetachedExecs {
 			tailBytes: tailBytes,
 			ended: ended
 		)
-		let errorExcerpt: Excerpt = excerpt(
-			of: standardError,
-			from: standardErrorOffset,
-			tailBytes: tailBytes,
-			ended: ended
-		)
+		let errorExcerpt: Excerpt = excerpt(of: standardError, from: standardErrorOffset, tailBytes: tailBytes, ended: ended)
 		var exitCode: Int32?
 		if case let .exited(code) = record.outcome {
 			exitCode = code
