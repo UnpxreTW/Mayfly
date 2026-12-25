@@ -33,14 +33,19 @@ public final class OutputTailBuffer: @unchecked Sendable {
 		/// 最後一次寫入非空資料的時間；從未寫入為 nil。
 		public let lastWriteAt: Date?
 
+		/// 開頭累計丟掉的 bytes；``data`` 的第一個 byte 在整條串流中的位置就是這個值。
+		public let droppedBytes: Int
+
 		/// - Parameters:
 		///   - data: 保留的 bytes。
 		///   - truncated: 是否曾丟掉開頭。
 		///   - lastWriteAt: 最後寫入時間。
-		public init(data: Data, truncated: Bool, lastWriteAt: Date?) {
+		///   - droppedBytes: 開頭累計丟掉的 bytes。
+		public init(data: Data, truncated: Bool, lastWriteAt: Date?, droppedBytes: Int = 0) {
 			self.data = data
 			self.truncated = truncated
 			self.lastWriteAt = lastWriteAt
+			self.droppedBytes = droppedBytes
 		}
 
 		/// 以 UTF-8 解碼的文字（無法解的 byte 以替代字元帶過）。
@@ -78,15 +83,15 @@ public final class OutputTailBuffer: @unchecked Sendable {
 			start += 1
 		}
 		storage = Data(storage.suffix(from: storage.startIndex + start))
-		truncated = true
+		droppedBytes += start
 	}
 
 	/// 取目前的內容。
-	/// - Returns: 當下的 bytes、截斷旗標與最後寫入時間。
+	/// - Returns: 當下的 bytes、截斷旗標、最後寫入時間與丟掉的 bytes。
 	public func snapshot() -> Snapshot {
 		lock.lock()
 		defer { lock.unlock() }
-		return Snapshot(data: storage, truncated: truncated, lastWriteAt: lastWriteAt)
+		return Snapshot(data: storage, truncated: droppedBytes > 0, lastWriteAt: lastWriteAt, droppedBytes: droppedBytes)
 	}
 
 	// MARK: Private
@@ -103,8 +108,8 @@ public final class OutputTailBuffer: @unchecked Sendable {
 	/// 目前保留的 bytes。
 	private var storage: Data = .init()
 
-	/// 是否曾丟掉開頭。
-	private var truncated: Bool = false
+	/// 開頭累計丟掉的 bytes（含為了對齊字元邊界多丟的）。
+	private var droppedBytes: Int = 0
 
 	/// 最後一次寫入非空資料的時間。
 	private var lastWriteAt: Date?
