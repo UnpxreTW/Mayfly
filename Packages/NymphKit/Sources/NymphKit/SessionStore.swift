@@ -650,11 +650,23 @@ extension SessionStore {
 	/// - Parameters:
 	///   - execID: 背景 exec 的 id。
 	///   - tailBytes: 每條串流只回最後這麼多 bytes；nil＝全部。
+	///   - standardOutputOffset: 標準輸出從哪個位置開始回；nil＝從保留的開頭。
+	///   - standardErrorOffset: 標準錯誤從哪個位置開始回；nil＝從保留的開頭。
 	/// - Returns: 輸出與狀態。
 	/// - Throws: ``NymphError/execNotFound(_:)``。
-	public func execOutput(execID: String, tailBytes: Int?) throws -> ExecOutputResult {
+	public func execOutput(
+		execID: String,
+		tailBytes: Int?,
+		standardOutputOffset: Int? = nil,
+		standardErrorOffset: Int? = nil
+	) throws -> ExecOutputResult {
 		guard let record: DetachedExecs.Record = detached[execID] else { throw NymphError.execNotFound(execID) }
-		return DetachedExecs.output(of: record, tailBytes: tailBytes)
+		return DetachedExecs.output(
+			of: record,
+			tailBytes: tailBytes,
+			standardOutputOffset: standardOutputOffset,
+			standardErrorOffset: standardErrorOffset
+		)
 	}
 
 	/// 取消背景 exec，等它收尾後回最終狀態。
@@ -761,7 +773,12 @@ extension SessionStore: RequestDispatching {
 				))
 
 			case let .execOutput(params):
-				return .execOutput(try execOutput(execID: params.execID, tailBytes: params.tailBytes))
+				return .execOutput(try execOutput(
+					execID: params.execID,
+					tailBytes: params.tailBytes,
+					standardOutputOffset: params.standardOutputOffset,
+					standardErrorOffset: params.standardErrorOffset
+				))
 
 			case let .execCancel(params):
 				return .execCancel(try await execCancel(execID: params.execID))
