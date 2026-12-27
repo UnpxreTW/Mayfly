@@ -11,14 +11,24 @@ import MachineKit
 
 /// 背景 exec 登記簿：紀錄的登記、終局、淘汰與對外輸出的組裝。
 ///
-/// 活在 ``SessionStore``（actor）內、不跨隔離；佔位席與事件紀錄仍由 store 負責。已結束的紀錄最多
-/// 保留 ``finishedLimit`` 筆，超過先淘汰最早結束的；還在跑的不淘汰。
+/// 活在 ``SessionStore``（actor）內、不跨隔離；佔位席與事件紀錄仍由 store 負責。已結束的紀錄受兩道上限：
+/// 最多 ``finishedLimit`` 筆、輸出合計最多 ``finishedBytesLimit``，任一道超過就先淘汰最早結束的；還在跑的
+/// 不淘汰、也不計入。
 internal struct DetachedExecs {
 
 	// MARK: Internal
 
 	/// 一筆背景 exec。
 	internal struct Record {
+
+		/// 這筆紀錄目前佔用的 bytes：兩條緩衝，加上傳輸失敗時另存的訊息（macOS guest 是緩衝裡留著的整段 stderr）。
+		internal var retainedBytes: Int {
+			var detailBytes: Int = 0
+			if case let .transportFailure(detail) = outcome {
+				detailBytes = detail.utf8.count
+			}
+			return standardOutput.snapshot().data.count + standardError.snapshot().data.count + detailBytes
+		}
 
 		/// 所屬 session。
 		internal let sessionID: String
@@ -44,6 +54,12 @@ internal struct DetachedExecs {
 
 	/// 已結束的紀錄最多保留幾筆。
 	internal static let finishedLimit: Int = 256
+
+	/// 已結束的紀錄合計最多保留多少 bytes 的輸出（各筆 ``Record/retainedBytes`` 相加）：64 MiB。
+	///
+	/// 每條串流的緩衝上限是 1 MiB，只限筆數時，光是緩衝就可能佔到 256 筆 × 2 MiB＝512 MiB。合計沒到這道
+	/// 上限時，仍可留到 ``finishedLimit`` 筆。單筆只有幾 MiB，剛結束的那筆不會被自己擠掉。
+	internal static let finishedBytesLimit: Int = 64 << 20
 
 	/// 組對外輸出。
 	/// - Parameters:
@@ -119,9 +135,7 @@ internal struct DetachedExecs {
 		record.endedAt = endedAt
 		records[execID] = record
 		finishedOrder.append(execID)
-		while finishedOrder.count > DetachedExecs.finishedLimit {
-			records[finishedOrder.removeFirst()] = nil
-		}
+		evictExcessFinished()
 		return record
 	}
 
@@ -226,4 +240,25 @@ internal struct DetachedExecs {
 
 	/// 已結束的 id，依結束先後。
 	private var finishedOrder: [String] = []
+
+	/// 從最晚結束的往回累計，筆數或輸出量超過上限的那筆與更早結束的都淘汰。
+	///
+	/// 輸出量每次重新讀緩衝、不沿用結束當下的值：命令結束後仍可能有晚到的輸出寫進緩衝。
+	private mutating func evictExcessFinished() {
+		var keptCount: Int = 0
+		var bytes: Int = 0
+		for execID in finishedOrder.reversed() {
+			bytes += records[execID]?.retainedBytes ?? 0
+			guard
+				keptCount < DetachedExecs.finishedLimit,
+				bytes <= DetachedExecs.finishedBytesLimit
+			else { break }
+			keptCount += 1
+		}
+		let evictedCount: Int = finishedOrder.count - keptCount
+		for execID in finishedOrder.prefix(evictedCount) {
+			records[execID] = nil
+		}
+		finishedOrder.removeFirst(evictedCount)
+	}
 }
