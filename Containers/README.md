@@ -102,7 +102,7 @@ mayfly linux bake linux-6.3.3 --base ci-swift --provision provision.sh --verify 
 燒的步驟：
 
 1. 照 base 起容器、跑設定腳本，輸出即時轉到 stderr。
-2. 用容器裡的 GNU tar 把整個 rootfs 匯出成一層（`/tmp`、`/var/tmp` 的內容與 `/etc/resolv.conf` 不進映像，掛上來的 `/proc`、`/sys`、`/dev` 也不進）。base 是 Alpine 這類用 busybox tar 的映像時，設定腳本要先裝 GNU tar。
+2. 用容器裡的 GNU tar 把整個 rootfs 匯出成一層（`/run`、`/tmp`、`/var/tmp` 只留空目錄，`/etc/resolv.conf` 不進映像；`/proc`、`/sys`、`/dev` 連目錄都不進，容器啟動掛載時會自動建立）。base 是 Alpine 這類用 busybox tar 的映像時，設定腳本要先裝 GNU tar。
 3. 封成單層映像，載入本機 image store，參照是 `mayfly.local/<小寫別名>:b<UTC 時刻>`。這個網域解析不到，萬一本機的映像不見了也不會從外面拉到同名的別人的映像。
 4. 以新映像起一台容器，逐條驗上面〈映像要滿足的條件〉（`HOME` 那一條改驗 `/etc/passwd` 裡 root 的家目錄有值：這一步的命令不帶映像設定的環境變數）；有 `--verify` 就接著跑它。任一項不過，新映像從 image store 移除、不寫別名表。
 5. 寫進別名表。成功時 stdout 印新映像的參照。
