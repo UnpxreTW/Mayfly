@@ -9,7 +9,7 @@
 | 目錄 | 用途 | 內容 |
 |---|---|---|
 | `ci-lint` | 只做靜態檢查的 job | Debian bookworm-slim ＋ git／curl／jq ＋ SwiftLint、SwiftFormat 的 arm64 執行檔（無 Swift toolchain） |
-| `ci-swift` | 在 Linux 上 `swift build` / `swift test` 的 job | 官方 `swift:6.3.3-bookworm` ＋ git／curl／jq |
+| `ci-swift` | 在 Linux 上 `swift build` / `swift test` 的 job | 官方 `swift:6.3.3-bookworm` ＋ git／curl／jq／unzip |
 | `ci-lua` | Lua 專案（Lua 5.1 方言）的靜態檢查與測試 job | Debian bookworm-slim ＋ git／curl／jq ＋ StyLua、selene 的 arm64 執行檔、Lua 5.1 與 LuaJIT 直譯器、busted（無編譯工具鏈） |
 
 `ci-lint` 與 `ci-swift` 分成兩顆是因為兩種 job 的體積差一個量級：只跑 lint 的 job 不必為了工具鏈多拉幾 GB。`ci-lua` 給的是另一個語言的 job，跟 Swift 的兩顆不共用工具。

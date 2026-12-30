@@ -7,9 +7,9 @@
 FROM swift:6.3.3-bookworm
 
 # 官方 image 已帶 git 與 curl，這裡仍顯式列出：job 需要哪些工具是這份 Dockerfile 的契約，
-# 不是上游 image 的實作細節。
+# 不是上游 image 的實作細節。unzip 是 SwiftPM 解開二進位產物（binary target 的 .zip）要呼叫的。
 RUN apt-get update \
-	&& apt-get install -y --no-install-recommends bash ca-certificates curl git jq tzdata \
+	&& apt-get install -y --no-install-recommends bash ca-certificates curl git jq tzdata unzip \
 	&& rm -rf /var/lib/apt/lists/*
 
 ENV HOME=/root
