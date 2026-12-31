@@ -153,9 +153,71 @@ private final class LinuxImageBakePlanTests {
 			#expect(arguments.contains(option))
 		}
 		#expect(arguments.filter { $0.hasPrefix("--exclude=") } == [
+			"--exclude=./proc",
+			"--exclude=./sys",
+			"--exclude=./dev",
+			"--exclude=./run/*",
 			"--exclude=./tmp/*",
 			"--exclude=./var/tmp/*",
 			"--exclude=./etc/resolv.conf"
+		])
+	}
+
+	/// 以真的 GNU tar 匯出一棵暫存目錄：該排除的都不在，同名的深層目錄與其他檔案都在。
+	///
+	/// 匯出參數除了根目錄以外原樣使用。macOS 內建的 bsdtar 會把 `./sys` 也套用到
+	/// `./usr/include/sys`，驗不出 GNU tar 的結果，所以只用 `gtar`；本機沒裝就略過，CI 上沒有則算失敗。
+	@Test(.enabled(if: GNUTar.isExpected, "GNU tar (gtar) is not installed"))
+	private func `GNU tar leaves out only the excluded members`() throws {
+		let tar: URL = try #require(GNUTar.executable)
+		let workspace: URL = FileManager.default.temporaryDirectory
+			.appending(component: "mayfly-bake-export-" + UUID().uuidString)
+		// 暫存目錄刪不掉不影響測試結果。
+		defer { try? FileManager.default.removeItem(at: workspace) }
+		let root: URL = workspace.appending(component: "root")
+		let files: [String] = [
+			"dev/pts/0",
+			"etc/passwd",
+			"etc/resolv.conf",
+			"opt/proc/keep",
+			"proc/1/status",
+			"run/lock/held",
+			"run/service.pid",
+			"sys/kernel/notes",
+			"tmp/provision",
+			"usr/include/sys/types.h",
+			"var/tmp/scratch"
+		]
+		for file in files {
+			let url: URL = root.appending(path: file)
+			try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+			try Data(file.utf8).write(to: url)
+		}
+
+		let exportArguments: [String] = LinuxImageBakePlan.exportArguments.dropFirst().map { argument in
+			argument == "--directory=/" ? "--directory=" + root.path : argument
+		}
+		let archive: URL = workspace.appending(component: "rootfs.tar")
+		try GNUTar.run(tar, arguments: exportArguments).write(to: archive)
+		let listing: Data = try GNUTar.run(tar, arguments: ["--list", "--file=" + archive.path])
+		let members: [String] = try #require(String(data: listing, encoding: .utf8))
+			.split(separator: "\n")
+			.map(String.init)
+		#expect(members.sorted() == [
+			"./",
+			"./etc/",
+			"./etc/passwd",
+			"./opt/",
+			"./opt/proc/",
+			"./opt/proc/keep",
+			"./run/",
+			"./tmp/",
+			"./usr/",
+			"./usr/include/",
+			"./usr/include/sys/",
+			"./usr/include/sys/types.h",
+			"./var/",
+			"./var/tmp/"
 		])
 	}
 
@@ -201,5 +263,40 @@ private final class LinuxImageBakePlanTests {
 		for requirement in requirements {
 			#expect(script.contains(requirement), "missing \(requirement)")
 		}
+	}
+}
+
+// MARK: - 測試輔助
+
+/// 找出並執行本機的 GNU tar。
+private enum GNUTar {
+
+	/// Homebrew 裝的 `gtar`；沒裝就是 `nil`。
+	internal static let executable: URL? = ["/opt/homebrew/bin/gtar", "/usr/local/bin/gtar"]
+		.first { FileManager.default.isExecutableFile(atPath: $0) }
+		.map { URL(filePath: $0) }
+
+	/// 這台機器該不該有 GNU tar：CI 一律算有，少了它測試要失敗、不能無聲略過。
+	internal static var isExpected: Bool {
+		executable != nil || ProcessInfo.processInfo.environment["CI"] != nil
+	}
+
+	/// 執行一次、等它結束，結束碼須為 0。
+	/// - Parameters:
+	///   - executable: `gtar` 的路徑。
+	///   - arguments: 不含執行檔本身的參數。
+	/// - Returns: stdout 的內容。
+	/// - Throws: 啟動或讀取失敗時的錯誤。
+	internal static func run(_ executable: URL, arguments: [String]) throws -> Data {
+		let process: Process = .init()
+		let output: Pipe = .init()
+		process.executableURL = executable
+		process.arguments = arguments
+		process.standardOutput = output
+		try process.run()
+		let data: Data = try output.fileHandleForReading.readToEnd() ?? Data()
+		process.waitUntilExit()
+		#expect(process.terminationStatus == 0)
+		return data
 	}
 }

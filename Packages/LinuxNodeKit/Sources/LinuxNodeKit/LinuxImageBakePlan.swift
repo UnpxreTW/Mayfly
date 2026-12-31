@@ -132,10 +132,23 @@ public struct LinuxImageBakePlan: Sendable, Equatable {
 
 	/// 匯出時不進映像的路徑（相對於 `/`、tar 成員名的形式）。
 	///
-	/// - `/tmp`、`/var/tmp` 的內容：暫存，包含設定腳本本身。目錄本身留著，權限隨之保留。
+	/// - `/proc`、`/sys`、`/dev`：連目錄本身都不進。它們是掛載點，``exportArguments`` 的
+	///   `--one-file-system` 只略過裡面的內容、仍會收目錄本身；目錄的時間若在匯出途中改變，tar 就印出
+	///   「file changed as we read it」並以 1 結束。目錄由執行環境補建：containerization 0.37.0 的
+	///   `LinuxContainer.defaultMounts()` 會掛這三處，掛載點不存在時由 `ContainerizationOS.Mount` 的
+	///   `createMountTarget` 建立。
+	/// - `/run`、`/tmp`、`/var/tmp` 的內容：執行期狀態與暫存，設定腳本也放在 `/tmp`。預設掛載不含這
+	///   三處，所以目錄本身留著，權限隨之保留。
 	/// - `/etc/resolv.conf`：容器接網路時由執行環境寫進 rootfs，屬於燒製當下那台容器的網路，
 	///   下一台容器起來時會再寫一次。
+	///
+	/// - Important: 排除 `/proc`、`/sys`、`/dev` 的前提是執行環境會補建掛載點；containerization 升版時
+	///   要重新確認。
 	internal static let excludedMembers: [String] = [
+		"./proc",
+		"./sys",
+		"./dev",
+		"./run/*",
 		"./tmp/*",
 		"./var/tmp/*",
 		"./etc/resolv.conf"
@@ -143,7 +156,8 @@ public struct LinuxImageBakePlan: Sendable, Equatable {
 
 	/// 把整個 rootfs 匯成 tar、寫到 stdout 的命令（GNU tar）。
 	///
-	/// - `--one-file-system`：`/proc`、`/sys`、`/dev` 這類掛上來的檔案系統不進映像，掛載點目錄本身留著。
+	/// - `--one-file-system`：掛上來的檔案系統，內容不進映像。掛載點目錄本身仍會被收，不要的列在
+	///   ``excludedMembers``。
 	/// - `--numeric-owner`：照 uid／gid 數字記，不經名稱轉換。
 	/// - `--xattrs`：保留延伸屬性（file capabilities 存在這裡）。
 	internal static var exportArguments: [String] {
